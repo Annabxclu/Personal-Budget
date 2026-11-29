@@ -757,7 +757,8 @@ function openAcctSheet(a,liab){
     <label class="field"><span>Type</span><select class="inp" id="aType">${Object.entries(types).map(([k,v])=>`<option value="${k}" ${a.type===k?'selected':''}>${v[1]} ${v[0]}</option>`).join('')}</select></label>
     ${liab?'':`<label class="toggle"><input type="checkbox" id="aCash" ${isCash(a)?'checked':''}><span><b>Counts as cash</b><br><span class="hint">Money you can spend right away. Turn off for investments, retirement, property.</span></span></label>`}
     <button class="btn primary" id="aSave">${isNew?'Add':'Save'}</button>
-    ${!isNew?'<button class="btn danger" id="aDel" style="width:100%;margin-top:10px">Delete account</button>':''}`,p=>{
+    ${!isNew?'<button class="btn" id="aTx" style="width:100%;margin-top:10px">See transactions</button><button class="btn danger" id="aDel" style="width:100%;margin-top:10px">Delete account</button>':''}`,p=>{
+    const at=$('#aTx',p);if(at)at.onclick=()=>{S.txAcct=a.id;S.viewMonth=curMonth();$('#sheet').classList.remove('open');setTab('transactions');setTimeout(()=>{const h=$('#txAcctF');if(h)h.scrollIntoView({block:'start'})},60)};
     const cb=$('#aCash',p);let touched=false;
     if(cb){cb.onchange=()=>touched=true;$('#aType',p).addEventListener('change',e=>{if(!touched)cb.checked=CASH_TYPES.includes(e.target.value)})}
     $('#aSave',p).onclick=()=>{
@@ -945,7 +946,19 @@ function renderTx(){
     cells+=`<button class="d ${ds===td?'today':''} ${ds===S.selDay?'sel':''} ${ds>td?'future':''}" data-day="${ds}"><span class="dn">${d}</span>${v&&v.s?`<span class="ds num">${moneyTiny(v.s)}</span>`:''}${v&&v.i?`<span class="di num">+${moneyTiny(v.i)}</span>`:''}</button>`;
   }
   const net=m.income-m.spent;
-  const items=(S.months[k]||[]).filter(t=>t.kind==='expense'||t.kind==='income'||t.kind==='transfer').sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:(b.created||0)-(a.created||0));
+  const fa=S.txAcct&&acctById(S.txAcct)?acctById(S.txAcct):null;if(!fa)S.txAcct='';
+  const touches=(t,id)=>t.acct===id||t.to===id||(t.split&&(t.split.into===id||(!t.split.paid&&t.split.who===id)));
+  const items=(S.months[k]||[]).filter(t=>(t.kind==='expense'||t.kind==='income'||t.kind==='transfer')&&(!fa||touches(t,fa.id))).sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:(b.created||0)-(a.created||0));
+  let fIn=0,fOut=0;
+  if(fa)items.forEach(t=>{
+    if(t.kind==='expense'&&t.acct===fa.id)fOut+=t.amount;
+    if(t.kind==='income'&&t.acct===fa.id)fIn+=t.amount;
+    if(t.kind==='transfer'){if(t.acct===fa.id)fOut+=t.amount;if(t.to===fa.id)fIn+=t.amount}
+    if(t.split&&t.split.paid&&t.split.into===fa.id)fIn+=+t.split.amt||0;
+    if(t.split&&!t.split.paid&&t.split.who===fa.id)fOut+=+t.split.amt||0;
+  });
+  const liabF=fa&&isLiab(fa);
+  const filterOpts=accounts().concat((S.settings.accounts||[]).filter(a=>a.archived&&(S.months[k]||[]).some(t=>touches(t,a.id))));
   const groups={};items.forEach(t=>(groups[t.date]=groups[t.date]||[]).push(t));
   const sel=m.byDay[S.selDay];
   $('#app').innerHTML=banners()+header('Transactions','')+monthSwitch()+`
@@ -959,10 +972,18 @@ function renderTx(){
     <div class="stat"><div class="k">Net</div><div class="v serif num ${net<0?'neg':''}">${net<0?'−':''}${money(Math.abs(net))}</div></div>
   </div>
   ${yearChartHTML()}
-  <h2 class="sec">All transactions · ${monthLabel(k).split(' ')[0]}</h2>
-  ${items.length?Object.keys(groups).map(d=>{const v=m.byDay[d]||{s:0,i:0};return `<div class="dayhead ${d===S.selDay?'sel':''}" id="g-${d}"><span>${dayLabel(d)}</span><span class="num">${v.s?'−'+money(v.s):''}${v.s&&v.i?'  ':''}${v.i?'+'+money(v.i):''}</span></div><div class="card list" style="padding:2px 14px;margin-bottom:4px;${d===S.selDay?'border-color:var(--accent)':''}">${groups[d].map(txRow).join('')}</div>`}).join('')
-  :'<div class="card empty">No transactions this month. Pick a day above and tap + Expense.</div>'}`;
+  <h2 class="sec">${fa?esc(fa.name):'All transactions'} · ${monthLabel(k).split(' ')[0]}${fa?'<button class="link" id="txClear">Show all</button>':''}</h2>
+  ${filterOpts.length?`<select class="inp" id="txAcctF" style="margin-bottom:8px" aria-label="Filter by account"><option value="">All accounts</option>${filterOpts.map(a=>`<option value="${a.id}" ${fa&&a.id===fa.id?'selected':''}>${TYPE[a.type]?.[1]||''} ${esc(a.name)}</option>`).join('')}</select>`:''}
+  ${fa?`<div class="card" style="padding:12px 16px;margin-bottom:6px"><div class="ab num" style="margin:0;padding:0;border:0">
+    <div><span>${liabF?'Charged':'Money out'}</span><b>${money(fOut)}</b></div>
+    <div><span>${liabF?'Paid off / refunds':'Money in'}</span><b>${money(fIn)}</b></div>
+    <div><span>${items.length} transaction${items.length===1?'':'s'} in ${monthLabel(k).split(' ')[0]}</span><span></span></div>
+    <div style="border-top:1px solid var(--line);padding-top:6px;margin-top:2px"><span>${liabF?'Owed now':'Balance now'}</span><b>${money(fa.balance)}</b></div></div></div>`:''}
+  ${items.length?Object.keys(groups).map(d=>{const v=fa?{s:0,i:0}:(m.byDay[d]||{s:0,i:0});return `<div class="dayhead ${d===S.selDay?'sel':''}" id="g-${d}"><span>${dayLabel(d)}</span><span class="num">${v.s?'−'+money(v.s):''}${v.s&&v.i?'  ':''}${v.i?'+'+money(v.i):''}</span></div><div class="card list" style="padding:2px 14px;margin-bottom:4px;${d===S.selDay?'border-color:var(--accent)':''}">${groups[d].map(txRow).join('')}</div>`}).join('')
+  :`<div class="card empty">${fa?`No ${esc(fa.name)} transactions in ${monthLabel(k).split(' ')[0]}.`:'No transactions this month. Pick a day above and tap + Expense.'}</div>`}`;
   bindMonthSwitch(syncSelDay);
+  const tf=$('#txAcctF');if(tf)tf.onchange=()=>{S.txAcct=tf.value;const y=window.scrollY;render();window.scrollTo(0,y)};
+  const tc=$('#txClear');if(tc)tc.onclick=()=>{S.txAcct='';const y=window.scrollY;render();window.scrollTo(0,y)};
   bindYearChart();
   $$('[data-day]').forEach(b=>b.onclick=()=>{if(S.selDay===b.dataset.day){openEntrySheet({date:S.selDay});return}S.selDay=b.dataset.day;render()});
   $('#addExp').onclick=()=>openEntrySheet({date:S.selDay});
