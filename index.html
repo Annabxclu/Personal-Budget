@@ -203,6 +203,8 @@ textarea.inp{min-height:160px;font-family:ui-monospace,monospace;font-size:12px}
 .brow .prev b{color:var(--ink);font-weight:600}
 .brow .prev .tag{margin-left:2px}
 .brow .prev .link{white-space:nowrap;flex:none}
+.updbar{position:fixed;left:50%;transform:translateX(-50%);top:calc(10px + env(safe-area-inset-top));z-index:30;border:0;border-radius:99px;padding:10px 16px;background:var(--ink);color:var(--bg);font-weight:500;box-shadow:0 4px 16px rgba(0,0,0,.2);cursor:pointer;white-space:nowrap}
+.updbar b{color:var(--accent);filter:brightness(1.5);margin-left:6px}
 .alrow{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
 .alrow:first-child{border-top:0}
 .tpl{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
@@ -224,6 +226,7 @@ textarea.inp{min-height:160px;font-family:ui-monospace,monospace;font-size:12px}
 
 <script>
 /* ---------- constants ---------- */
+const APP_VERSION='2026.11.28-2';
 const ASSET_TYPES = {checking:['Checking','🏦'],mm:['Money market','💵'],savings:['Savings','🐖'],hysa:['High-yield savings','🌱'],brokerage:['Brokerage','📈'],retirement:['Retirement','🪺'],property:['Home value','🏡'],vehicle:['Vehicle','🚗'],cash:['Cash','👛'],receivable:['Money lent out','🤝'],otherAsset:['Other asset','💎']};
 const LIAB_TYPES = {mortgage:['Mortgage','🏠'],credit:['Credit card','💳'],auto:['Auto loan','🚙'],student:['Student loan','🎓'],loan:['Other loan','🧾']};
 const TYPE = {...ASSET_TYPES,...LIAB_TYPES};
@@ -737,6 +740,7 @@ function renderAssets(){
   ${S.mode==='local'?`<div class="it" id="backup"><div class="ic">💾</div><div class="mid"><div class="t">Back up data</div><div class="s">Save a file with everything${lastBackup()?' · last backup '+lastBackup():''}</div></div><div class="mut">›</div></div>
   <label class="it" id="restoreRow"><div class="ic">↺</div><div class="mid"><div class="t">Restore from backup</div><div class="s">Load a backup file (replaces what's here)</div></div><div class="mut">›</div><input type="file" id="restoreFile" accept=".json,application/json" hidden></label>`:''}
   </div>
+  <p class="hint" style="text-align:center;margin-top:18px">Version ${APP_VERSION}</p>
   ${S.mode==='local'?'<p class="hint" style="padding:0 4px">Your data is saved on this device only. Make a backup now and then, and keep it somewhere safe like iCloud Drive or Google Drive.</p>':''}`;
   if(S.mode==='local'){$('#backup').onclick=doBackup;$('#restoreFile').onchange=e=>{const f=e.target.files[0];if(f)doRestore(f);e.target.value=''}}
   $$('[data-acct]').forEach(r=>r.onclick=()=>openAcctSheet(acctById(r.dataset.acct)));
@@ -1315,6 +1319,26 @@ function openMoneySheet(g,sign){
     setTimeout(()=>a.focus(),50);
   });
 }
+
+/* ---------- update check ---------- */
+let updateReady=false;
+async function checkForUpdate(){
+  if(!/^https?:$/.test(location.protocol)||S.mode==='cloud')return;
+  try{
+    const r=await fetch(location.pathname+'?check='+Date.now(),{cache:'no-store'});if(!r.ok)return;
+    const m=(await r.text()).match(/APP_VERSION='([^']+)'/);
+    if(m&&m[1]!==APP_VERSION){updateReady=m[1];showUpdateBar()}
+  }catch(e){}
+}
+function showUpdateBar(){
+  if(!updateReady||$('#updBar'))return;
+  const b=document.createElement('button');b.id='updBar';b.className='updbar';
+  b.innerHTML='✨ A new version is ready <b>Tap to update</b>';
+  b.onclick=()=>{b.textContent='Updating…';location.replace(location.pathname+'?v='+encodeURIComponent(updateReady)+location.hash)};
+  document.body.appendChild(b);
+}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkForUpdate()});
+setTimeout(checkForUpdate,1500);
 
 /* ---------- boot ---------- */
 {const h=location.hash.slice(1);if(TABS.includes(h))S.tab=h;}
